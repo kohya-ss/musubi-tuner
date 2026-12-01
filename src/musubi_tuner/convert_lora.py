@@ -123,7 +123,10 @@ def convert_to_diffusers(prefix, diffusers_prefix, weights_sd):
             else:
                 module_name = lora_name[len(prefix) :]  # remove "lora_unet_"
                 module_name = module_name.replace("_", ".")  # replace "_" with "."
-                if ".cross.attn." in module_name or ".self.attn." in module_name:
+                if module_name.startswith("txtfusion."):
+                    module_name = module_name.replace(".layerwise.blocks.", ".layerwise_blocks.")
+                    module_name = module_name.replace(".refiner.blocks.", ".refiner_blocks.")
+                elif ".cross.attn." in module_name or ".self.attn." in module_name:
                     # Wan2.1 lora name to module name: ugly but works
                     module_name = module_name.replace("cross.attn", "cross_attn")  # fix cross attn
                     module_name = module_name.replace("self.attn", "self_attn")  # fix self attn
