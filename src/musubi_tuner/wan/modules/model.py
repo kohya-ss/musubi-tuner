@@ -11,7 +11,7 @@ import logging
 
 from musubi_tuner.utils.lora_utils import load_safetensors_with_lora_and_fp8
 from musubi_tuner.utils.model_utils import create_cpu_offloading_wrapper
-from musubi_tuner.utils.safetensors_utils import MemoryEfficientSafeOpen
+from musubi_tuner.utils.safetensors_utils import MemoryEfficientSafeOpen, get_split_weight_filenames
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO)
@@ -976,6 +976,21 @@ def detect_wan_sd_dtype(path: str) -> torch.dtype:
     return dit_dtype
 
 
+def _wan_loading_dtype(dit_path: str, dtype: Optional[torch.dtype]) -> Optional[torch.dtype]:
+    if dtype is None or dtype.itemsize != 1 or not isinstance(dit_path, str):
+        return None
+
+    # Only cast floating checkpoints early. Casting integer tensors would bypass
+    # the parameter checks in load_state_dict(assign=True).
+    for path in get_split_weight_filenames(dit_path) or [dit_path]:
+        with MemoryEfficientSafeOpen(path) as f:
+            for key in f.keys():
+                source = f._get_torch_dtype(f.header[key]["dtype"])
+                if source is None or not source.is_floating_point:
+                    return None
+    return dtype
+
+
 def load_wan_model(
     config: any,
     device: Union[str, torch.device],
@@ -1046,6 +1061,7 @@ def load_wan_model(
         fp8_optimization=fp8_scaled,
         calc_device=device,
         move_to_device=(loading_device == device),
+        dit_weight_dtype=_wan_loading_dtype(dit_path, dit_weight_dtype),
         target_keys=FP8_OPTIMIZATION_TARGET_KEYS,
         exclude_keys=FP8_OPTIMIZATION_EXCLUDE_KEYS,
         disable_numpy_memmap=disable_numpy_memmap,
